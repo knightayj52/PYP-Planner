@@ -1133,6 +1133,14 @@ html[data-theme="dark"] .vitem__go{color:var(--pine)}
 }
 @media (max-width: 560px){
   .btn--label{display:none}
+  /* 좁은 화면: 제목과 단추를 두 줄로 나눠 서로 가리지 않게 한다 */
+  .appbar{flex-wrap:wrap;row-gap:8px}
+  .brand{flex:1 1 100%}
+  .brand__mark{font-size:18px;overflow:hidden;text-overflow:ellipsis}
+  .appbar__tools{margin-left:0;width:100%;gap:6px}
+  .appbar__tools .btn--label{display:inline}
+  .appbar__tools .btn{font-size:13px;min-height:34px}
+  .appbar__tools #btn-theme{margin-left:auto}
   .btn{padding:0 10px}
   .stepnav{flex-wrap:wrap}
   .stepnav__status{order:3;flex-basis:100%}
