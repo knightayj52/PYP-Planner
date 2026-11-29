@@ -1392,16 +1392,28 @@ html[data-theme="dark"] .vitem__go{color:var(--pine)}
 <dialog id="dlg-key">
   <div class="dlg__head">
     <h2 class="dlg__title">API 키 등록</h2>
-    <p class="dlg__desc">Google AI Studio에서 발급한 Gemini API 키를 넣어 주세요. 키는 이 브라우저에만 저장됩니다.</p>
+    <p class="dlg__desc" id="key-desc">Google AI Studio에서 발급한 Gemini API 키를 넣어 주세요. 키는 이 브라우저에만 저장됩니다.</p>
   </div>
   <div class="dlg__body">
+    <label class="field">
+      <span class="field__label">사용할 AI</span>
+      <select class="field__input" id="key-provider">
+        <option value="gemini">Google Gemini · 무료 키로 시작 가능</option>
+        <option value="claude">Anthropic Claude · 유료 키(크레딧) 필요</option>
+      </select>
+    </label>
+    <label class="field" id="key-model-field" style="display:none">
+      <span class="field__label">Claude 모델</span>
+      <select class="field__input" id="key-model"></select>
+    </label>
     <label class="field">
       <span class="field__label">API 키</span>
       <input class="field__input" id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
     </label>
     <p class="field__help">
       공용 컴퓨터에서는 사용을 마친 뒤 <strong>키 지우기</strong>를 눌러 주세요.
-      <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">키 발급받기</a>
+      <a id="key-link" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">키 발급받기</a>
+      저장하면 여기서 고른 AI로 바뀝니다. 두 AI의 키는 따로 보관됩니다.
     </p>
     <p class="notice notice--info" id="key-msg" hidden></p>
   </div>

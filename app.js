@@ -23,6 +23,8 @@
 
   var KEYS = {
     apiKey: 'pyp.apiKey',
+    // 사용할 AI 선택 · Claude 키·모델 — Gemini 키와 따로 이 브라우저에만 저장한다.
+    provider: 'pyp.provider', claudeKey: 'pyp.claudeKey', claudeModel: 'pyp.claudeModel',
     theme: 'pyp.theme',
     // 예시 체험 중에는 임시 저장 칸을 따로 써서, 작업하던 설계안을 건드리지 않는다.
     draft: (window.PYP_DEMO && window.PYP_DEMO.active) ? window.PYP_DEMO.draftKey : 'pyp.draft',
@@ -245,12 +247,42 @@
   /* ============================================================
    * API 키
    * ============================================================ */
-  function getApiKey() { return store(KEYS.apiKey) || ''; }
+  /* 사용할 AI — 고르지 않았으면 Gemini. 두 키를 모두 저장해 두고 바꿔 쓸 수 있다. */
+  function getProvider() { return store(KEYS.provider) === 'claude' ? 'claude' : 'gemini'; }
+  function keyOf(provider) { return store(provider === 'claude' ? KEYS.claudeKey : KEYS.apiKey) || ''; }
+  function getApiKey() { return keyOf(getProvider()); }          // 지금 고른 AI의 키
+  function getClaudeModel() {
+    var m = store(KEYS.claudeModel);
+    return CLAUDE.list.some(function (x) { return x.id === m; }) ? m : CLAUDE.list[0].id;
+  }
+
+  /** 키 등록 창을 고른 AI에 맞게 다시 그린다. dialogProvider는 창에서 보고 있는 AI(저장 전에는 실제 설정을 바꾸지 않는다). */
+  var dialogProvider = '';
+  function paintKeyDialog(provider) {
+    dialogProvider = provider || getProvider();
+    var claude = dialogProvider === 'claude';
+    $('#key-provider').value = dialogProvider;
+    $('#key-model-field').style.display = claude ? '' : 'none';
+    var sel = $('#key-model');
+    sel.innerHTML = '';
+    CLAUDE.list.forEach(function (m) {
+      var o = document.createElement('option');
+      o.value = m.id; o.textContent = m.label; sel.appendChild(o);
+    });
+    sel.value = getClaudeModel();
+    $('#key-desc').textContent = claude
+      ? 'Claude Console(platform.claude.com)에서 발급한 Claude API 키를 넣어 주세요. 무료 키는 없으며 쓴 만큼 크레딧이 빠져나갑니다. 키는 이 브라우저에만 저장됩니다.'
+      : 'Google AI Studio에서 발급한 Gemini API 키를 넣어 주세요. 키는 이 브라우저에만 저장됩니다.';
+    $('#key-input').placeholder = claude ? 'sk-ant-…' : 'AIza…';
+    $('#key-input').value = keyOf(dialogProvider);
+    $('#key-link').href = claude ? 'https://platform.claude.com/settings/keys' : 'https://aistudio.google.com/app/apikey';
+  }
 
   function paintKeyState() {
     var has = !!getApiKey();
     $('#key-dot').dataset.state = has ? 'set' : 'unset';
-    $('#btn-key').title = has ? 'API 키가 등록되어 있습니다' : 'API 키를 등록해 주세요';
+    var name = getProvider() === 'claude' ? 'Claude' : 'Gemini';
+    $('#btn-key').title = has ? name + ' API 키가 등록되어 있습니다' : name + ' API 키를 등록해 주세요';
   }
 
   function keyMessage(text, tone) {
@@ -264,22 +296,31 @@
   function saveApiKey() {
     var value = $('#key-input').value.trim();
     if (!value) { keyMessage('키를 입력해 주세요.', 'stop'); return; }
+    var provider = dialogProvider || getProvider(), claude = provider === 'claude';
+    var model = claude ? $('#key-model').value : '';
     if (value.length < 20) {
-      keyMessage('키가 너무 짧습니다. AI Studio에서 복사한 키 전체를 붙여넣어 주세요.', 'stop');
+      keyMessage('키가 너무 짧습니다. ' + (claude ? 'Claude Console' : 'AI Studio') + '에서 복사한 키 전체를 붙여넣어 주세요.', 'stop');
       return;
     }
     var btn = $('#btn-key-save');
     btn.disabled = true;
     keyMessage('키를 확인하는 중입니다…', 'info');
 
-    verifyApiKey(value).then(function (status) {
+    (claude ? verifyClaudeKey(value, model) : verifyApiKey(value)).then(function (status) {
       btn.disabled = false;
       if (status === 'invalid') {
-        keyMessage('키가 받아들여지지 않았습니다. Google AI Studio에서 키를 다시 복사해 주세요.', 'stop');
+        keyMessage('키가 받아들여지지 않았습니다. ' + (claude ? 'Claude Console' : 'Google AI Studio') + '에서 키를 다시 복사해 주세요.', 'stop');
         return;
       }
-      store(KEYS.apiKey, value);
+      // 저장하면 이 AI가 '사용할 AI'가 된다.
+      store(claude ? KEYS.claudeKey : KEYS.apiKey, value);
+      if (claude) store(KEYS.claudeModel, model);
+      store(KEYS.provider, provider);
       paintKeyState();
+      if (status === 'credit') {
+        keyMessage('키를 저장했습니다. 다만 Claude API 크레딧이 부족해 지금은 쓸 수 없습니다. Claude Console의 결제 화면에서 잔액을 확인해 주세요.', 'warn');
+        return;
+      }
       if (status === 'quota') {
         keyMessage('키를 저장했습니다. 다만 지금은 호출 한도 상태라 잠시 뒤부터 쓸 수 있습니다.', 'warn');
       } else if (status === 'network') {
@@ -294,10 +335,11 @@
   }
 
   function clearApiKey() {
-    store(KEYS.apiKey, null);
+    var provider = dialogProvider || getProvider();           // 창에서 보고 있는 AI의 키만 지운다
+    store(provider === 'claude' ? KEYS.claudeKey : KEYS.apiKey, null);
     $('#key-input').value = '';
     paintKeyState();
-    keyMessage('키를 지웠습니다.', 'warn');
+    keyMessage((provider === 'claude' ? 'Claude' : 'Gemini') + ' 키를 지웠습니다.', 'warn');
   }
 
   /* ============================================================
@@ -345,6 +387,81 @@
     temperature: 0.7,
     maxTokens: 8192
   };
+
+  /* ── 영쌤클래스 Claude 모델 표준 (2026-11-29) — 다른 앱에도 이 구획을 그대로 복사 ──
+   *   · 브라우저에서 직접 호출하므로 anthropic-dangerous-direct-browser-access 헤더가 필요하다.
+   *   · 최신 Claude 모델은 temperature·top_p를 보내면 400으로 거절하므로 보내지 않는다.
+   *   · 생각(thinking)이 기본으로 켜져 있어 답이 여러 조각으로 온다 — type이 'text'인 조각만 이어 붙인다.
+   *     max_tokens에는 생각 분량도 포함되므로 넉넉히 준다.
+   *   · 새 모델이 나오면 list만 갱신한다(첫 줄이 기본). */
+  var CLAUDE = {
+    list: [
+      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 · 추천(품질과 비용의 균형)' },
+      { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 · 가장 저렴·빠름' },
+      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 · 최고 품질(비용 2배)' }
+    ],
+    url: 'https://api.anthropic.com/v1/messages',
+    version: '2023-06-01'
+  };
+  function noCredit(body) { return /credit balance|billing/i.test(String(body || '')); }
+
+  function postClaude(key, model, text, maxTokens) {
+    return fetch(CLAUDE.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': CLAUDE.version, 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: model, max_tokens: maxTokens || 20000, messages: [{ role: 'user', content: text }] })
+    }).then(function (res) {
+      return res.text().then(function (body) { return { code: res.status, body: body }; });
+    }, function () {
+      throw new Error('인터넷 연결이 끊겼거나 Claude에 닿지 못했습니다. 연결을 확인하고 다시 눌러 주세요.');
+    });
+  }
+
+  /** Claude로 같은 요청 — JSON 전용 모드 대신 지시문(과 스키마 설명)으로 JSON을 받고, 파싱·수선은 Gemini와 똑같이 한다. */
+  function callClaude(prompt, schema) {
+    var key = getApiKey(), model = getClaudeModel();
+    if (!key) return Promise.reject(new Error('먼저 오른쪽 위에서 API 키를 등록해 주세요.'));
+    var text = prompt + JSON_RULE + '\n[출력] JSON만 출력해. 코드블록(```)이나 설명 문장을 붙이지 마.' +
+      (schema ? '\n[JSON 구조] 아래 스키마의 필드 이름과 자료형을 그대로 지켜.\n' + JSON.stringify(schema) : '');
+    var maxTokens = GEMINI.maxTokens + 12000;
+    return postClaude(key, model, text, maxTokens).then(function (r) {
+      // 순간 몰림(429)·일시 혼잡(529·503)은 5초 쉬고 한 번만 자동 재시도 — 크레딧 부족은 다시 해도 같으므로 제외
+      if ((r.code === 429 || r.code === 529 || r.code === 503) && !noCredit(r.body)) {
+        return sleep(5000).then(function () { return postClaude(key, model, text, maxTokens); });
+      }
+      return r;
+    }).then(function (r) {
+      if (noCredit(r.body)) throw new Error('Claude API 크레딧이 부족합니다. Claude Console(platform.claude.com)의 결제 화면에서 잔액을 확인하거나, 오른쪽 위 API 키 창에서 Gemini로 바꿔 주세요. 작성한 내용은 저장되어 있습니다.');
+      if (r.code === 429) throw new Error('요청이 잠깐 몰렸습니다(Claude 사용 한도). 1분쯤 뒤에 같은 버튼을 다시 눌러 주세요. 작성한 내용은 저장되어 있습니다.');
+      if (r.code === 529 || r.code >= 500) throw new Error('Claude 서버가 혼잡합니다. 잠시 뒤 같은 버튼을 다시 눌러 주세요. 작성한 내용은 저장되어 있습니다.');
+      if (r.code === 401 || r.code === 403) throw new Error('API 키가 거부되었습니다. 오른쪽 위에서 키를 다시 등록해 주세요.');
+      if (r.code !== 200) throw new Error('Claude 오류 (HTTP ' + r.code + '): ' + String(r.body || '').substring(0, 400));
+
+      var data = JSON.parse(r.body), out = '';
+      (data.content || []).forEach(function (b) { if (b.type === 'text' && b.text) out += b.text; });
+      out = out.trim();
+      if (!out) throw new Error('Claude가 빈 응답을 보냈습니다' + (data.stop_reason ? ' (중단 사유: ' + data.stop_reason + ')' : '') + '. 다시 눌러 주세요.');
+
+      try { return parseJson(out); }
+      catch (pe) {
+        var a = out.search(/[{[]/), b = Math.max(out.lastIndexOf('}'), out.lastIndexOf(']'));
+        if (a > 0 && b > a) { try { return JSON.parse(out.substring(a, b + 1)); } catch (e1) { /* 아래 수선으로 */ } }
+        var fixed = repairJson(out);
+        if (fixed !== null) return fixed;
+        throw pe;
+      }
+    });
+  }
+
+  /** Claude 키가 살아 있는지 고른 모델로 가볍게 확인한다. 'ok' | 'quota' | 'credit' | 'invalid' | 'network' */
+  function verifyClaudeKey(key, model) {
+    return postClaude(key, model, 'ping', 1024).then(function (r) {
+      if (r.code === 200) return 'ok';
+      if (noCredit(r.body)) return 'credit';
+      if (r.code === 429 || r.code === 529 || r.code >= 500) return 'quota';
+      return 'invalid';
+    }, function () { return 'network'; });
+  }
 
   // 모든 프롬프트 끝에 붙는다 — JSON 문자열 안 큰따옴표가 깨짐의 주범이라 원천 차단한다.
   var JSON_RULE = '\n[형식 규칙] JSON 문자열 값 안에 큰따옴표(")를 절대 쓰지 마. ' +
@@ -434,6 +551,7 @@
   }
 
   function callLadder(prompt, schema) {
+    if (getProvider() === 'claude') return callClaude(prompt, schema);   // Claude는 고른 모델 하나만 쓴다(폴백 없음)
     return callModel(GEMINI.model, prompt, schema)['catch'](function (e) {
       if (!isQuota(e) && !isOverload(e)) throw e;
       return callModel(GEMINI.fallback, prompt, schema)['catch'](function (e2) {
@@ -4471,10 +4589,11 @@
     });
 
     $('#btn-key').addEventListener('click', function () {
-      $('#key-input').value = getApiKey();
+      paintKeyDialog();
       keyMessage('');
       openDialog('#dlg-key');
     });
+    $('#key-provider').addEventListener('change', function (e) { keyMessage(''); paintKeyDialog(e.target.value); });
     $('#btn-key-save').addEventListener('click', saveApiKey);
     $('#btn-key-clear').addEventListener('click', clearApiKey);
     $('#btn-key-cancel').addEventListener('click', function () { closeDialog('#dlg-key'); });
